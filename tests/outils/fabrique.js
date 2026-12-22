@@ -387,7 +387,254 @@
         return concat(...m);
     }
 
+    // ---------- bzip2 et BDF (BSDIFF40) ----------
+    // CRC-32 de bzip2 : bit de poids fort en premier, polynôme 0x04C11DB7.
+    function crcBzip2(octets) {
+        let c = 0xFFFFFFFF;
+        for (const b of octets) {
+            c = (c ^ (b << 24)) >>> 0;
+            for (let k = 0; k < 8; k++) c = ((c & 0x80000000) ? ((c << 1) ^ 0x04C11DB7) : (c << 1)) >>> 0;
+        }
+        return (~c) >>> 0;
+    }
+
+    // Premier RLE de bzip2 : 4 octets égaux sont suivis du nombre de répétitions (0 à 251).
+    function rleBzip2(octets) {
+        const out = [];
+        for (let i = 0; i < octets.length;) {
+            let n = 1;
+            while (n < 255 && i + n < octets.length && octets[i + n] === octets[i]) n++;
+            for (let k = 0; k < Math.min(n, 4); k++) out.push(octets[i]);
+            if (n >= 4) out.push(n - 4);
+            i += n;
+        }
+        return out;
+    }
+
+    // bzip2(octets, { niveau = 9 }) -> un flux d'un seul bloc, pour de petites entrées
+    // (erreur au-delà d'un bloc). Deux tables de Huffman égales, à longueur de code fixe.
+    function bzip2(octets, options) {
+        const niveau = (options && options.niveau) || 9;
+        const sortie = [];
+        let acc = 0, nbits = 0;
+        const ecrire = (n, v) => { // n <= 24
+            acc = ((acc << n) | v) >>> 0;
+            nbits += n;
+            while (nbits >= 8) {
+                nbits -= 8;
+                sortie.push((acc >>> nbits) & 0xFF);
+            }
+            acc &= (1 << nbits) - 1;
+        };
+        const ecrire32 = (v) => { ecrire(16, v >>> 16); ecrire(16, v & 0xFFFF); };
+        const fin = (crc) => {
+            ecrire(24, 0x177245);
+            ecrire(24, 0x385090);
+            ecrire32(crc);
+            if (nbits) ecrire(8 - nbits, 0);
+            return Uint8Array.from(sortie);
+        };
+        for (const c of texte("BZh" + niveau)) ecrire(8, c);
+        if (!octets.length) return fin(0);
+
+        const bloc = rleBzip2(octets);
+        const n = bloc.length;
+        if (n > niveau * 100000 - 19) throw new RangeError("bzip2 : plus d'un bloc");
+
+        // Transformée de Burrows-Wheeler : tri des rotations
+        const rotations = Array.from({ length: n }, (_, i) => i);
+        rotations.sort((a, b) => {
+            for (let k = 0; k < n; k++) {
+                const d = bloc[(a + k) % n] - bloc[(b + k) % n];
+                if (d) return d;
+            }
+            return 0;
+        });
+
+        // « Move to front », puis répétitions de zéros écrites avec RUNA (0) et RUNB (1)
+        const utilises = [...new Set(bloc)].sort((a, b) => a - b);
+        const finBloc = utilises.length + 1;
+        const ordre = utilises.slice();
+        const symboles = [];
+        let zeros = 0;
+        const viderZeros = () => {
+            while (zeros > 0) {
+                const s = zeros % 2 ? 0 : 1;
+                symboles.push(s);
+                zeros = (zeros - s - 1) / 2;
+            }
+        };
+        for (const debut of rotations) {
+            const octet = bloc[(debut + n - 1) % n];
+            const i = ordre.indexOf(octet);
+            if (!i) { zeros++; continue; }
+            viderZeros();
+            symboles.push(i + 1);
+            ordre.splice(i, 1);
+            ordre.unshift(octet);
+        }
+        viderZeros();
+        symboles.push(finBloc);
+
+        const crc = crcBzip2(octets);
+        ecrire(24, 0x314159);
+        ecrire(24, 0x265359);
+        ecrire32(crc);
+        ecrire(1, 0); // bloc non « randomisé »
+        ecrire(24, rotations.indexOf(0));
+
+        // Octets utilisés : 16 groupes de 16
+        const bits = new Array(16).fill(0);
+        for (const b of utilises) bits[b >> 4] |= 0x8000 >> (b & 15);
+        ecrire(16, bits.reduce((g, v, i) => g | (v ? 0x8000 >> i : 0), 0));
+        for (const v of bits) if (v) ecrire(16, v);
+
+        const nSelecteurs = Math.ceil(symboles.length / 50);
+        ecrire(3, 2);
+        ecrire(15, nSelecteurs);
+        for (let i = 0; i < nSelecteurs; i++) ecrire(1, 0);
+        const longueur = Math.ceil(Math.log2(finBloc + 1));
+        for (let t = 0; t < 2; t++) {
+            ecrire(5, longueur);
+            for (let s = 0; s <= finBloc; s++) ecrire(1, 0);
+        }
+        for (const s of symboles) ecrire(longueur, s);
+        return fin(crc); // un seul bloc : le CRC du flux est celui du bloc
+    }
+
+    // entier64(n) -> 8 octets petit-boutistes, signe et valeur absolue (signe : bit de poids fort).
+    function entier64(n) {
+        const out = new Uint8Array(8);
+        let v = Math.abs(n);
+        for (let i = 0; i < 8; i++) {
+            out[i] = v % 256;
+            v = Math.floor(v / 256);
+        }
+        if (n < 0) out[7] |= 0x80;
+        return out;
+    }
+
+    // bdf({ source, cible, controle? }) -> patch BSDIFF40. controle : [{ diff, extra, saut }]
+    // (longueurs, puis déplacement dans la source, négatif permis). Par défaut un seul triplet,
+    // aucun si la cible est vide. Les octets de différence sont calculés depuis la source
+    // (zéro hors de la source).
+    function bdf({ source, cible, controle }) {
+        const commun = Math.min(source.length, cible.length);
+        const triplets = controle ||
+            (cible.length ? [{ diff: commun, extra: cible.length - commun, saut: 0 }] : []);
+        const ctrl = [], diff = [], extra = [];
+        let n = 0, ancien = 0;
+        for (const t of triplets) {
+            ctrl.push(entier64(t.diff), entier64(t.extra), entier64(t.saut));
+            for (let i = 0; i < t.diff; i++) diff.push((cible[n + i] - (source[ancien + i] || 0)) & 0xFF);
+            n += t.diff;
+            for (let i = 0; i < t.extra; i++) extra.push(cible[n + i]);
+            n += t.extra;
+            ancien += t.diff + t.saut;
+        }
+        const c = bzip2(concat(...ctrl));
+        const d = bzip2(Uint8Array.from(diff));
+        return concat(texte("BSDIFF40"), entier64(c.length), entier64(d.length), entier64(cible.length),
+            c, d, bzip2(Uint8Array.from(extra)));
+    }
+
+    // ---------- RUP (NINJA 2.0) ----------
+    // md5(octets) -> empreinte en hexadécimal minuscule. Celle de la bibliothèque. Node : le
+    // format RUP est chargé à l'appel. Navigateur : src/formats/rup.js doit déjà l'être.
+    function md5(octets) {
+        if (typeof module !== "undefined" && module.exports) {
+            const P = require("../../src/noyau.js");
+            require("../../src/formats/rup.js");
+            return P.md5(octets);
+        }
+        return root.GrimoirePatcher.md5(octets);
+    }
+
+    // vlv(n) -> entier variable RUP : un octet de compte, puis n du poids faible au fort.
+    function vlv(n) {
+        const out = [];
+        while (n > 0) {
+            out.push(n % 256);
+            n = Math.floor(n / 256);
+        }
+        return [out.length, ...out];
+    }
+
+    // Largeurs des champs texte de l'en-tête, après la signature et l'octet d'encodage.
+    const CHAMPS_RUP = [["auteur", 84], ["version", 11], ["titre", 256], ["genre", 48],
+        ["langue", 48], ["date", 8], ["site", 512], ["description", 1074]];
+
+    // En-tête de 0x800 octets. Encodage 1 : UTF-8, sinon un octet par caractère. Les sauts
+    // de ligne de la description sont écrits en deux caractères « \n ».
+    function enteteRup(entete) {
+        const out = new Uint8Array(0x800);
+        const encodage = entete.encodage || 0;
+        out.set(texte("NINJA2"));
+        out[6] = encodage;
+        let pos = 7;
+        for (const [nom, largeur] of CHAMPS_RUP) {
+            let valeur = entete[nom] || "";
+            if (nom === "description") valeur = valeur.replace(/\n/g, "\\n");
+            const octets = encodage === 1 ? new TextEncoder().encode(valeur) : texte(valeur);
+            out.set(octets.subarray(0, largeur), pos);
+            pos += largeur;
+        }
+        return out;
+    }
+
+    // Octets d'une empreinte hexadécimale.
+    const octetsHex = (hex) => Uint8Array.from(hex.match(/../g), (h) => parseInt(h, 16));
+
+    // Entrée d'un fichier : commande 0x01, débordement, puis les blocs XOR (0x02).
+    function fichierRup(f, encodage) {
+        const { source, cible } = f;
+        const commun = Math.min(source.length, cible.length);
+        const tailleSource = f.tailleSource === undefined ? source.length : f.tailleSource;
+        const tailleCible = f.tailleCible === undefined ? cible.length : f.tailleCible;
+        const nom = encodage === 1 ? new TextEncoder().encode(f.nom || "") : texte(f.nom || "");
+        const m = [[0x01], vlv(nom.length), nom, [f.type || 0], vlv(tailleSource), vlv(tailleCible),
+            octetsHex(f.md5Source || md5(source)), octetsHex(f.md5Cible || md5(cible))];
+
+        let surplus = f.surplus;
+        if (surplus === undefined && source.length !== cible.length) {
+            const grand = source.length > cible.length ? source : cible;
+            surplus = { marqueur: source.length > cible.length ? "M" : "A", data: grand.subarray(commun) };
+        }
+        if (surplus) {
+            const longueur = surplus.longueur === undefined ? surplus.data.length : surplus.longueur;
+            m.push(texte(surplus.marqueur), vlv(longueur), surplus.data.map((v) => v ^ 0xFF));
+        }
+
+        let blocs = f.enregistrements;
+        if (!blocs) {
+            blocs = [];
+            for (let i = 0; i < commun;) {
+                if (source[i] === cible[i]) { i++; continue; }
+                const data = [];
+                const offset = i;
+                for (; i < commun && source[i] !== cible[i]; i++) data.push(source[i] ^ cible[i]);
+                blocs.push({ offset, data });
+            }
+        }
+        for (const b of blocs) m.push([0x02], vlv(b.offset), vlv(b.data.length), b.data);
+        return concat(...m);
+    }
+
+    // rup({ entete?, fichiers, fin = true }) -> patch.
+    // entete : { encodage, auteur, version, titre, genre, langue, date, site, description }.
+    // Fichier : { nom = "", type = 0, source, cible } ; par défaut les blocs couvrent les
+    // différences de la partie commune et la fin du plus grand va dans le débordement.
+    // Pour les patchs faux : enregistrements [{ offset, data (XOR) }], surplus
+    // { marqueur, data (en clair), longueur? } ou null, tailleSource, tailleCible,
+    // md5Source, md5Cible (hexadécimal). fin : false retire la commande 0x00.
+    function rup({ entete = {}, fichiers, fin = true }) {
+        return concat(enteteRup(entete), ...fichiers.map((f) => fichierRup(f, entete.encodage)),
+            fin ? [0x00] : []);
+    }
+
     const api = {
+        md5, vlv, rup,
+        bzip2, entier64, bdf,
         alea, paire, texte, concat, u32le, u32be, u16be, u24be, differences,
         ips, nombre, signer, bps, ups, ppf, apsGba, blocsApsGba, apsN64,
         entierVcdiff, adler32, xzOuvert, fenetreVcdiff, vcdiff

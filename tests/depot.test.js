@@ -39,9 +39,9 @@ test("xdelta3 et ses licences sont recopiés sans modification", () => {
     }
 });
 
-test("package.json : version 0.1.0, aucune dépendance", () => {
+test("package.json : version 0.2.0, aucune dépendance", () => {
     const paquet = JSON.parse(lire("package.json"));
-    assert.equal(paquet.version, "0.1.0");
+    assert.equal(paquet.version, "0.2.0");
     assert.equal(P.version, paquet.version);
     assert.deepEqual(Object.keys(paquet).filter((c) => /dependencies/i.test(c)), []);
 });

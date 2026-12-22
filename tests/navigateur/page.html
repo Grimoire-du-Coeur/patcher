@@ -61,7 +61,13 @@
             patch: (s, c) => F.apsN64({ tailleCible: c.length, enregistrements: enregistrements(s, c) }) },
         { nom: "ips", format: "ips", graine: 7,
             sha: "922534c492bb3c0e4b61554da1e2916ccb0bcdd2a42d9d71a038c831d9c4c901",
-            patch: (s, c) => F.ips(F.differences(s, c)) }
+            patch: (s, c) => F.ips(F.differences(s, c)) },
+        { nom: "rup", format: "rup", graine: 8,
+            sha: "fcb188aa37080f9960c4d0e9aaba61edf2a6388047587f9029420a9226985c47",
+            patch: (s, c) => F.rup({ fichiers: [{ source: s, cible: c }] }) },
+        { nom: "bdf", format: "bdf", graine: 9,
+            sha: "37e151d33c472317acc5b7efd6e75522d966c32a65f461077eb54895d1d09c4f",
+            patch: (s, c) => F.bdf({ source: s, cible: c }) }
     ];
 
     const resultats = [];

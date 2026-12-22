@@ -16,7 +16,7 @@ N'ajoutez aucun fichier de jeu (ROM, ISO, extrait), ni dans les tests, ni dans u
    | `label` | nom affiché, par exemple `IPS` |
    | `extensions` | extensions reconnues, sans le point |
    | `signature(head)` | vrai si les premiers octets du patch sont ceux du format |
-   | `check(patch)` | ce que le format vérifie sur le jeu : `"crc"`, `"taille"`, `"bloc"` ou `"aucun"` |
+   | `check(patch)` | ce que le format vérifie sur le jeu : `"crc"`, `"md5"`, `"taille"`, `"bloc"` ou `"aucun"` |
    | `apply(src, patch, opts)` | applique le patch et rend le résultat |
 
    Un patch invalide ou abîmé doit lever une `PatchError` : utilisez `P.pasUnPatch`, `P.badPatch`, `P.srcMismatch` ou `P.tailleMismatch`. Un message nouveau s'ajoute en français et en anglais dans `src/noyau.js`.
