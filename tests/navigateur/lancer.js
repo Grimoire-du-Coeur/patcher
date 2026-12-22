@@ -12,7 +12,7 @@ const { spawn, spawnSync } = require("node:child_process");
 
 const RACINE = path.resolve(__dirname, "..", "..");
 const DELAI = 60000;
-const ATTENDUS = ["xdelta", "bps", "ups", "ppf", "aps-gba", "aps-n64", "ips", "xdelta-mauvaise-source"];
+const ATTENDUS = ["xdelta", "bps", "ups", "ppf", "aps-gba", "aps-n64", "ips", "rup", "bdf", "xdelta-mauvaise-source"];
 const TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",

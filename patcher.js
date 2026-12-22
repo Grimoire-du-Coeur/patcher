@@ -5,7 +5,7 @@
  */
 (function () {
     // L'ordre de la liste est l'ordre de détection.
-    var FORMATS = ["xdelta", "bps", "ups", "ppf", "aps", "ips"];
+    var FORMATS = ["xdelta", "bps", "ups", "ppf", "aps", "ips", "rup", "bdf"];
 
     if (typeof module !== "undefined" && module.exports) {
         var P = require("./src/noyau.js");

@@ -23,7 +23,11 @@
             memMobile: (gb) => "Ce fichier fait " + gb + " Go : sur téléphone, le navigateur risque de manquer de mémoire. Préférez un ordinateur.",
             memDesktop: (gb) => "Ce fichier fait " + gb + " Go : le navigateur risque de manquer de mémoire. Fermez les autres onglets avant de continuer.",
             xdeltaMismatch: "Ce jeu ne correspond pas à ce patch : le patch attend une autre version, ou votre copie a été modifiée. Repartez d'une copie propre de la bonne version. Si c'est déjà le cas, téléchargez le patch à nouveau.",
-            codeXdelta: (c) => "\n(code xdelta " + c + ")"
+            codeXdelta: (c) => "\n(code xdelta " + c + ")",
+            md5Mismatch: (e, f) => "Ce patch attend une autre version du jeu (MD5 attendu " + e + ", trouvé " + f + "). Repartez d'une copie propre de la bonne version.",
+            outMd5: "Le résultat ne correspond pas à ce que le patch annonce (MD5 de sortie incorrect). Repartez d'une copie propre du jeu.",
+            rupFichiers: (n, f) => "Ce patch RUP décrit " + n + " fichiers et aucun ne correspond au vôtre (MD5 trouvé " + f + "). Vérifiez que vous avez choisi le bon fichier du jeu, dans la bonne version.",
+            rupType: (type, f) => "Ce patch RUP vise une ROM " + type + " et votre fichier ne correspond pas (MD5 trouvé " + f + "). Si votre ROM porte un en-tête de copieur ou un autre ordre d'octets, cette conversion n'est pas gérée : utilisez une ROM sans en-tête. Sinon, ce n'est pas la bonne version du jeu."
         },
         en: {
             srcMismatch: (e, f) => "This patch expects a different version of the game (expected CRC32 " + e + ", found " + f + "). Start again from a clean copy of the right version.",
@@ -37,7 +41,11 @@
             memMobile: (gb) => "This file is " + gb + " GB: on a phone, the browser may run out of memory. Use a computer instead.",
             memDesktop: (gb) => "This file is " + gb + " GB: the browser may run out of memory. Close your other tabs before continuing.",
             xdeltaMismatch: "This game does not match this patch: the patch expects another version, or your copy has been modified. Start again from a clean copy of the right version. If it already is one, download the patch again.",
-            codeXdelta: (c) => "\n(xdelta code " + c + ")"
+            codeXdelta: (c) => "\n(xdelta code " + c + ")",
+            md5Mismatch: (e, f) => "This patch expects a different version of the game (expected MD5 " + e + ", found " + f + "). Start again from a clean copy of the right version.",
+            outMd5: "The result does not match what the patch announces (wrong output MD5). Start again from a clean copy of the game.",
+            rupFichiers: (n, f) => "This RUP patch describes " + n + " files and none of them matches yours (found MD5 " + f + "). Check that you picked the right game file, in the right version.",
+            rupType: (type, f) => "This RUP patch is for a " + type + " ROM and your file does not match (found MD5 " + f + "). If your ROM has a copier header or another byte order, that conversion is not handled: use a ROM without a header. Otherwise this is not the right version of the game."
         }
     };
 
@@ -146,7 +154,7 @@
         return null;
     }
 
-    // Ce que le format permet de vérifier sur le jeu source : 'crc', 'taille', 'bloc' ou 'aucun'.
+    // Ce que le format permet de vérifier sur le jeu source : 'crc', 'md5', 'taille', 'bloc' ou 'aucun'.
     function sourceCheck(format, patch) {
         const f = parNom.get(String(format || "").toLowerCase());
         return f ? f.check(patch) : "aucun";
@@ -196,7 +204,7 @@
     }
 
     Object.assign(P, {
-        version: "0.1.0",
+        version: "0.2.0",
         PatchError, crc32, detectFormat, applyPatch, memoryAdvice,
         checkSize, sourceCheck, sniff, pasUnPatch, badPatch, srcMismatch, tailleMismatch,
         messages: I18N, setLang,

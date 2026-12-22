@@ -9,13 +9,14 @@ const VCDIFF = "\xD6\xC3\xC4\x00\x00";
 const inconnu = (nom) => "Format de patch non géré : " + nom;
 
 test("liste et ordre des formats", () => {
-    assert.deepEqual(P.formats().map((f) => f.name), ["xdelta", "bps", "ups", "ppf", "aps", "ips"]);
+    assert.deepEqual(P.formats().map((f) => f.name), ["xdelta", "bps", "ups", "ppf", "aps", "ips", "rup", "bdf"]);
 });
 
 test("détection par signature, quel que soit le nom", () => {
     const cas = [
         [VCDIFF, "xdelta"], ["\xD6\xC3\xC4", "xdelta"], ["BPS1", "bps"], ["UPS1", "ups"],
-        ["PPF10", "ppf"], ["PPF20", "ppf"], ["PPF30", "ppf"], ["APS1", "aps"], ["APS10", "aps"], ["PATCH", "ips"]
+        ["PPF10", "ppf"], ["PPF20", "ppf"], ["PPF30", "ppf"], ["APS1", "aps"], ["APS10", "aps"], ["PATCH", "ips"],
+        ["NINJA2", "rup"], ["BSDIFF40", "bdf"]
     ];
     for (const [tete, format] of cas) {
         assert.equal(P.detectFormat(b(tete)), format, tete);
@@ -30,6 +31,7 @@ test("extension en secours", () => {
     const cas = [
         ["a.xdelta", "xdelta"], ["a.VCDIFF", "xdelta"], ["a.bps", "bps"], ["a.ups", "ups"],
         ["a.PPF", "ppf"], ["a.aps", "aps"], ["a.ips", "ips"], ["a.zip.ips", "ips"], [".ips", "ips"],
+        ["a.rup", "rup"], ["a.BDF", "bdf"], ["a.bsdiff", "bdf"],
         ["a.ips.zip", null], ["a.", null], ["a.txt", null], ["", null], [undefined, null]
     ];
     for (const [nom, format] of cas) assert.equal(P.detectFormat(tete, nom), format, String(nom));
@@ -75,6 +77,7 @@ test("sourceCheck", () => {
         ["ppf", ppf("1", 0), "aucun"], ["ppf", ppf("2", 0), "taille"], ["ppf", ppf("3", 1), "bloc"],
         ["ppf", ppf("3", 0), "aucun"], ["ppf", b("PPF3"), "aucun"], ["ppf", undefined, "aucun"],
         ["aps", b("APS10"), "aucun"], ["aps", b("APS1"), "taille"], ["aps", undefined, "taille"],
+        ["rup", undefined, "md5"], ["bdf", undefined, "aucun"],
         ["inconnu", undefined, "aucun"], ["", undefined, "aucun"], [undefined, undefined, "aucun"]
     ];
     for (const [format, patch, attendu] of cas) {
@@ -125,6 +128,7 @@ test("memoryAdvice : seuils, mobile et langue", () => {
 
 test("noms exportés", () => {
     const fonctions = ["PatchError", "crc32", "applyIps", "applyBps", "applyUps", "applyPpf", "applyAps",
+        "applyRup", "rupInfo", "md5", "applyBdf", "bunzip2",
         "detectFormat", "applyPatch", "memoryAdvice", "checkSize", "sourceCheck", "sniff", "isVcdiff",
         "vcdiffScan", "pasUnPatch", "badPatch", "setLang"];
     for (const nom of fonctions) assert.equal(typeof P[nom], "function", nom);
