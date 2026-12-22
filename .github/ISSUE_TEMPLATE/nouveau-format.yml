@@ -1,0 +1,31 @@
+name: Nouveau format
+description: Demander la prise en charge d'un format de patch
+title: "[Format] "
+body:
+  - type: markdown
+    attributes:
+      value: "Ne joignez **jamais** de fichier de jeu (ROM, ISO ou extrait)."
+  - type: input
+    id: nom
+    attributes:
+      label: Nom du format et extension
+    validations:
+      required: true
+  - type: textarea
+    id: specification
+    attributes:
+      label: Spécification
+      description: Lien vers la description du format ou vers un outil libre qui le lit.
+    validations:
+      required: true
+  - type: textarea
+    id: usage
+    attributes:
+      label: Où est-il utilisé ?
+  - type: checkboxes
+    id: sans-fichier-de-jeu
+    attributes:
+      label: Avant d'envoyer
+      options:
+        - label: Je n'ai joint aucun fichier de jeu.
+          required: true

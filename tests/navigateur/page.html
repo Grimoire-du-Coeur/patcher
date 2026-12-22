@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Test navigateur du patcher</title>
+</head>
+<body>
+<p>Test navigateur : le résultat est envoyé au serveur local.</p>
+<script>
+    // Erreurs de chargement ou d'exécution : envoyées tout de suite, sans attendre le délai.
+    let envoye = false;
+    function envoyer(resultat) {
+        if (envoye) return;
+        envoye = true;
+        fetch("/resultat", { method: "POST", body: JSON.stringify(resultat) });
+    }
+    const decrire = (e) => e ? {
+        nom: e.name, message: e.message, code: e.code, raw: e.raw, xdelta: e.xdelta
+    } : { message: "erreur inconnue" };
+    addEventListener("error", (e) => {
+        const cible = e.target;
+        envoyer({ fatale: cible && cible.src ? { message: "Chargement impossible : " + cible.src } :
+            { message: e.message, fichier: e.filename, ligne: e.lineno } });
+    }, true);
+    addEventListener("unhandledrejection", (e) => envoyer({ fatale: decrire(e.reason) }));
+</script>
+<script src="/patcher.js"></script>
+<script src="/tests/outils/fabrique.js"></script>
+<script>
+(async function () {
+    const P = await GrimoirePatcher.ready;
+    const F = Fabrique;
+
+    async function sha256(octets) {
+        const h = new Uint8Array(await crypto.subtle.digest("SHA-256", octets));
+        return Array.from(h, (o) => o.toString(16).padStart(2, "0")).join("");
+    }
+
+    // Une graine par cas ; l'empreinte de la cible attendue est écrite en dur.
+    const paire = (graine) => F.paire(F.alea(graine), { taille: 600, tailleCible: 640 });
+    const enregistrements = (s, c) => F.differences(s, c, 255);
+    const cas = [
+        { nom: "xdelta", format: "xdelta", graine: 1,
+            sha: "c0ad317b2dcd70c5876f516e70cb59488356c9a6a01c8b4838718d5de7aa85c9",
+            patch: (s, c) => F.vcdiff({ fenetres: [F.fenetreVcdiff(s, c)] }) },
+        { nom: "bps", format: "bps", graine: 2,
+            sha: "d86c13a64b534fbd86d030c6f5584601ee07829b85bf34b510006d9bd1738d4f",
+            patch: (s, c) => F.bps({ source: s, cible: c }) },
+        { nom: "ups", format: "ups", graine: 3,
+            sha: "6ddfeaf0b8718adb6675d28597b35f5e692f6b45c6b0a58a40381f81bd8829f1",
+            patch: (s, c) => F.ups({ source: s, cible: c }) },
+        { nom: "ppf", format: "ppf", graine: 4,
+            sha: "e8f573b0cba16df752adbe8c85b1f914b9ebc58de30077cd78b5ce0d8a484f40",
+            patch: (s, c) => F.ppf({ version: 3, blocs: enregistrements(s, c) }) },
+        { nom: "aps-gba", format: "aps", graine: 5,
+            sha: "089af1ba4c3fd265c5b5f56c1143f8e2be668ca4919cb3ec0714650b4b51740c",
+            patch: (s, c) => F.apsGba({ tailleSource: s.length, tailleCible: c.length, blocs: F.blocsApsGba(s, c) }) },
+        { nom: "aps-n64", format: "aps", graine: 6,
+            sha: "b08697d7ed58f2a5f7e750bb5847d5431e5e9937f9c2a04f272c7467f38b638d",
+            patch: (s, c) => F.apsN64({ tailleCible: c.length, enregistrements: enregistrements(s, c) }) },
+        { nom: "ips", format: "ips", graine: 7,
+            sha: "922534c492bb3c0e4b61554da1e2916ccb0bcdd2a42d9d71a038c831d9c4c901",
+            patch: (s, c) => F.ips(F.differences(s, c)) }
+    ];
+
+    const resultats = [];
+    // Un cas à la fois : un seul patch xdelta par origine.
+    async function verifier(nom, essai) {
+        try {
+            await essai();
+            resultats.push({ nom, ok: true });
+        } catch (e) {
+            resultats.push({ nom, ok: false, erreur: decrire(e) });
+        }
+    }
+
+    for (const c of cas) {
+        await verifier(c.nom, async () => {
+            const { source, cible } = paire(c.graine);
+            const patch = c.patch(source, cible);
+            const detecte = P.detectFormat(patch.subarray(0, 16), "essai.bin");
+            if (detecte !== c.format) throw new Error("format détecté : " + detecte);
+            const sortie = await P.applyPatch(c.format, source, patch, { bytes: true });
+            if (!(sortie instanceof Uint8Array)) throw new Error("la sortie n'est pas un Uint8Array");
+            if (sortie.length !== cible.length || !sortie.every((v, i) => v === cible[i])) {
+                throw new Error("les octets diffèrent de la cible");
+            }
+            const trouve = await sha256(sortie);
+            if (trouve !== c.sha) throw new Error("SHA-256 attendu " + c.sha + ", trouvé " + trouve);
+        });
+    }
+
+    await verifier("xdelta-mauvaise-source", async () => {
+        const { source, cible } = paire(1);
+        const patch = cas[0].patch(source, cible);
+        try {
+            await P.applyPatch("xdelta", F.alea(99).octets(source.length), patch, { bytes: true });
+        } catch (e) {
+            if (e instanceof P.PatchError && e.xdelta && e.xdelta.kind === "mismatch") return;
+            throw e;
+        }
+        throw new Error("la mauvaise source a été acceptée");
+    });
+
+    // Tout format déclaré doit avoir un cas ici.
+    const sansCas = P.formats().map((f) => f.name).filter((n) => !cas.some((c) => c.format === n));
+    envoyer({ resultats, sansCas });
+})().catch((e) => envoyer({ fatale: decrire(e) }));
+</script>
+</body>
+</html>

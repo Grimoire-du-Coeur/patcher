@@ -1,0 +1,34 @@
+name: Bug
+description: Un patch est refusé, mal appliqué, ou le patcher plante
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "Ne joignez **jamais** de fichier de jeu (ROM, ISO ou extrait)."
+  - type: input
+    id: format
+    attributes:
+      label: Format du patch
+      placeholder: ips, bps, ups, ppf, aps ou xdelta
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Que se passe-t-il ?
+      description: Ce que vous avez fait, ce que vous attendiez, et le message d'erreur exact.
+    validations:
+      required: true
+  - type: input
+    id: environnement
+    attributes:
+      label: Navigateur ou version de Node, et système
+    validations:
+      required: true
+  - type: checkboxes
+    id: sans-fichier-de-jeu
+    attributes:
+      label: Avant d'envoyer
+      options:
+        - label: Je n'ai joint aucun fichier de jeu.
+          required: true
